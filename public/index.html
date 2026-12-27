@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Tomato Live - Dashboard</title>
+    <style>
+        body { font-family: sans-serif; margin: 0; padding: 20px; background: #f8f9fa; color: #333; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 25px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        h1 { color: #e23744; margin-top: 0; }
+        .section { margin-bottom: 20px; padding: 15px; border: 1px solid #e9ecef; border-radius: 6px; }
+        button { background: #e23744; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        input, select { padding: 8px; margin: 5px 5px 5px 0; border: 1px solid #ced4da; border-radius: 4px; width: 45%; }
+        pre { background: #212529; color: #f8f9fa; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 12px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🍅 Tomato Live Dashboard</h1>
+    <div class="section">
+        <h3>1. Initialize Actors</h3>
+        <button onclick="initActors()">Generate</button>
+        <span id="actorsInfo" style="margin-left: 10px; font-weight: bold;"></span>
+    </div>
+    <div class="section">
+        <h3>2. Create & Manage Order</h3>
+        <input type="text" id="restaurantId" placeholder="Restaurant ID">
+        <button onclick="createOrder()">Place Order</button>
+        <button onclick="simulatePayment()" style="background: #2b8a3e;">Simulate Payment</button>
+        <br>
+        <input type="text" id="statusOrderId" placeholder="Order ID">
+        <select id="targetStatus">
+            <option value="ACCEPTED">ACCEPTED</option>
+            <option value="READY">READY (Dispatch)</option>
+        </select>
+        <button onclick="updateStatus()">Update Status</button>
+    </div>
+    <div class="section">
+        <h3>3. Rider Offers & Support</h3>
+        <input type="text" id="riderIdInput" placeholder="Rider ID">
+        <button onclick="getOffers()">Check Offers</button>
+        <input type="text" id="offerIdInput" placeholder="Offer ID">
+        <button onclick="acceptOffer()">Accept</button>
+        <br>
+        <input type="text" id="supportOrderId" placeholder="Order ID">
+        <button onclick="askSupport()">Ask AI Support</button>
+    </div>
+    <div class="section">
+        <h3>Logs</h3>
+        <pre id="output">Ready...</pre>
+    </div>
+</div>
+<script>
+    let state = {};
+    async function initActors() {
+        const res = await fetch('/api/eval/actors', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({riders:1, restaurants:1, customers:1}) });
+        state = await res.json();
+        document.getElementById('restaurantId').value = state.restaurants[0].id;
+        document.getElementById('riderIdInput').value = state.riders[0].id;
+        document.getElementById('actorsInfo').innerText = `Ready (Customer, Restaurant, Rider set)`;
+        log('Initialized actors.');
+    }
+    async function createOrder() {
+        const res = await fetch('/api/orders', { method: 'POST', headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${state.customers[0].token}`}, body: JSON.stringify({restaurant_id: document.getElementById('restaurantId').value, items:[{name:'Biryani', qty:1}], total:350}) });
+        const ord = await res.json();
+        document.getElementById('statusOrderId').value = ord.id;
+        document.getElementById('supportOrderId').value = ord.id;
+        log('Order created: ' + JSON.stringify(ord));
+    }
+    async function updateStatus() {
+        const res = await fetch(`/api/orders/${document.getElementById('statusOrderId').value}/status`, { method: 'POST', headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${state.restaurants[0].token}`}, body: JSON.stringify({status: document.getElementById('targetStatus').value}) });
+        log('Status update: ' + JSON.stringify(await res.json()));
+    }
+    async function simulatePayment() {
+        const orderId = document.getElementById('statusOrderId').value;
+        if (!orderId) return alert('Create an order first!');
+        const payload = JSON.stringify({ id: 'evt_' + Date.now(), type: 'payment.succeeded', data: { order_id: orderId, amount: 350 } });
+        const timestamp = Math.floor(Date.now() / 1000);
+        const res = await fetch('/api/payments/webhook', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Signature': `t=${timestamp},v1=mock` },
+            body: payload
+        });
+        log('Payment simulated (succeeded): ' + JSON.stringify(await res.json()));
+    }
+    async function getOffers() {
+        const res = await fetch(`/api/riders/${document.getElementById('riderIdInput').value}/offers`, { headers: {'Authorization': `Bearer ${state.riders[0].token}`} });
+        const data = await res.json();
+        if(data.offers.length) document.getElementById('offerIdInput').value = data.offers[0].offer_id;
+        log('Offers: ' + JSON.stringify(data));
+    }
+    async function acceptOffer() {
+        const res = await fetch(`/api/riders/${document.getElementById('riderIdInput').value}/offers/${document.getElementById('offerIdInput').value}/accept`, { method: 'POST', headers: {'Authorization': `Bearer ${state.riders[0].token}`} });
+        log('Offer accepted: ' + JSON.stringify(await res.json()));
+    }
+    async function askSupport() {
+        const res = await fetch('/api/support/ask', { method: 'POST', headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${state.customers[0].token}`}, body: JSON.stringify({question:'Where is my order?', order_id: document.getElementById('supportOrderId').value}) });
+        log('AI Support: ' + JSON.stringify(await res.json()));
+    }
+    function log(m) { document.getElementById('output').textContent = m + '\n\n' + document.getElementById('output').textContent; }
+</script>
+</body>
+</html>
